@@ -4,7 +4,6 @@ export const PROFILE_TTL = 15 * 60 * 1000;
 export const CATALOGUE_TTL = 24 * 60 * 60 * 1000;
 const memory = new Map();
 
-// Storage survives reloads; Web Locks share the cache between open sources.
 async function cachedRequest(key, ttl, url, select, signal) {
   const storageKey = `osekai-hunt:v3:${key}`;
   const load = async () => {
@@ -12,9 +11,11 @@ async function cachedRequest(key, ttl, url, select, signal) {
     let entry = memory.get(storageKey);
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey));
-      if (saved && (!entry || saved.savedAt > entry.savedAt)) entry = saved;
+      // Failed requests change the cooldown without changing savedAt.
+      if (saved && (!entry || (saved.updatedAt ?? saved.savedAt ?? 0) >= (entry.updatedAt ?? entry.savedAt ?? 0))) {
+        entry = saved;
+      }
     } catch {
-      // Private browsing may disable persistent storage.
     }
     const now = Date.now();
     if (entry?.value && now >= entry.savedAt && now - entry.savedAt < ttl) {
@@ -41,11 +42,11 @@ async function cachedRequest(key, ttl, url, select, signal) {
 }
 
 function save(key, value) {
+  value.updatedAt = Date.now();
   memory.set(key, value);
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // The in-memory cache still limits requests for this page's lifetime.
   }
 }
 
@@ -87,7 +88,7 @@ export async function getProfile(userId, signal) {
         },
         userId
       );
-      // The profile endpoint also embeds Medals; keep only the user fields.
+      // The profile endpoint also embeds Medals
       return { id: user.id, username: user.username, user_achievements: user.user_achievements };
     },
     signal
